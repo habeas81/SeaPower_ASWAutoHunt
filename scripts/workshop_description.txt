@@ -1,4 +1,4 @@
-[h1]ASW Find, Fix and Prosecute (v0.1.3 Beta)[/h1]
+[h1]ASW Find, Fix and Prosecute (v0.1.4 Beta)[/h1]
 
 Pick a pattern, click the map, and your aircraft and helicopters lay out and drop a full sonobuoy field for you, efficiently and without gaps. Share the job with other aircraft and the mod splits the buoys between them. When a buoy detects a submarine, your aircraft fix it with DICASS or a dipping sonar and, on Weapons Free, prosecute it.
 
@@ -12,6 +12,17 @@ The mod works out buoy positions from the detection range of the buoys aboard an
 [/olist]
 
 [h2]Patch notes[/h2]
+[b]v0.1.4 Beta[/b]
+[list]
+[*][b]Fixed:[/b] Grid and Corridor along fleet route are now laid from the fleet outward, so the water your ships reach first is covered first, even if the aircraft starts near the far end.
+[*][b]Fixed:[/b] a new flight sent to continue a pattern now picks up its uncovered points, instead of reporting that the area is already covered.
+[*][b]Fixed:[/b] yellow unassigned points no longer get stuck. They clear when the aircraft that started the pattern lands or is lost, and the new "Clear unassigned ASW points" menu item removes them at any time. Drop markers of an aircraft that lands are removed too.
+[*][b]Fixed:[/b] contact response now works only from what your plot shows. Unidentified underwater contacts (which may be whales) are investigated, and a contact is only attacked once it is classified hostile.
+[*][b]New:[/b] Auto Fix and Auto Prosecute checkboxes in the ASW menu, for each aircraft and for All aircraft. They replace "Enable / Disable ASW Prosecute". The All aircraft setting is the default for new flights, switches every aircraft that still has the old setting, and is saved between games. Auto Prosecute still needs weapons Free, and weapons Hold still stops all automatic response.
+[*][b]Changed:[/b] buoy ranges are read from the game's data, so Soviet, other nations' and mod-added buoys are spaced by their real range. RGB-1 was spaced as if it reached 10 km; it now uses its real 4 km.
+[*][b]Changed:[/b] buoys that can ping (SSQ-62, SSQ-47, RGB-3, ...) are recognised from the game's data and used to fix contacts. Patterns use listen-only buoys first, keeping the pinging buoys for fixes.
+[*][b]Fixed:[/b] the ASW bottom-bar button tooltip no longer shows "MISSING TEXT".
+[/list]
 [b]v0.1.3 Beta[/b]
 [list]
 [*][b]New:[/b] weapons status controls contact response. Weapons Free: fix and attack hostile subs. Weapons Tight: fix only. Weapons Hold: no response. "Enable / Disable ASW Prosecute" in the ASW menu switches it, and also lets an aircraft without a pattern respond to contacts.
@@ -59,7 +70,7 @@ The mod works out buoy positions from the detection range of the buoys aboard an
 [/list]
 [b]Smart layout[/b]
 [list]
-[*]Spacing comes from each buoy type's detection range, so neighbouring circles only just overlap.
+[*]Spacing comes from each buoy type's detection range, read from the game's data (any nation's buoys), so neighbouring circles only just overlap.
 [*]It skips buoys already in the water or already queued.
 [*]Buoys over land are removed.
 [*]Drop order is optimised so the aircraft does not fly over a later drop point on the way to an earlier one.
@@ -74,15 +85,15 @@ The mod works out buoy positions from the detection range of the buoys aboard an
 [/list]
 [b]Contact response[/b]
 [list]
-[*]Triggered by any submarine contact on your plot, hostile or unknown, once its position is known well enough to fix.
-[*]The aircraft that can arrive soonest fixes it with a tight DICASS cluster or, for helicopters, a dipping sonar.
+[*]Triggered by any underwater contact on your plot that is not classified friendly, once its position is known well enough to fix. It works only from what your plot shows, so an unidentified contact may turn out to be a whale.
+[*]The aircraft that can arrive soonest fixes it with a tight cluster of pinging buoys (DICASS, RGB-3, ...) or, for helicopters, a dipping sonar.
 [*]Contacts are worked in order of threat to your ships.
-[*]Weapons Free: a hostile contact with a good fix is attacked with a torpedo or depth charge. Weapons Tight: fix only. Weapons Hold: no response.
+[*]Auto Fix and Auto Prosecute checkboxes, per aircraft and for All aircraft, choose whether it fixes and whether it attacks. A hostile contact with a good fix is attacked with a torpedo or depth charge only with Auto Prosecute on and weapons Free. Weapons Hold: no response.
 [*]The aircraft then resumes its interrupted pattern.
 [/list]
 [b]Convenience[/b]
 [list]
-[*]"ASW Pattern" is on the level-1 right-click menu, with "Enable / Disable ASW Prosecute".
+[*]"ASW Pattern" is on the level-1 right-click menu, with the Auto Fix / Auto Prosecute checkboxes and "Clear unassigned ASW points".
 [*]An "ASW" bottom-bar button: left-click repeats the last pattern, and the menu is available from there too.
 [*]"Resume buoy deployment" restores a wiped queue.
 [*]Map markers show queued buoys, and each ASW aircraft's label shows what it is doing.
@@ -90,7 +101,7 @@ The mod works out buoy positions from the detection range of the buoys aboard an
 [/list]
 
 [h2]Status[/h2]
-[b]v0.1.3 Beta.[/b] Contact response has been tested in a few missions; fix and spacing thresholds may need tuning. Please report bugs with your ASWAutoHunt.log attached.
+[b]v0.1.4 Beta.[/b] Contact response has been tested in a few missions; fix and spacing thresholds may need tuning. Please report bugs with your ASWAutoHunt.log attached.
 [b]Planned:[/b] ship evasion and torpedo defence, and dipping sonar patterns for helicopters.
 
 Compatible with Sea Power 0.9.0+ (Anchor Chain 1.2.0). MIT licensed. Not affiliated with the developers of Sea Power.

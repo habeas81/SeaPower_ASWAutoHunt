@@ -20,8 +20,10 @@ Need more aircraft on the job? Tick "Share with..." and the mod puts them in one
 - **Straight line:** a barrier line between two clicked points.
 
 **Smart layout**
-- Spacing is derived from each buoy type's detection range (DIFAR, DICASS, VLAD), so neighbouring detection circles only just overlap. Tune with `BuoyRangeFactor` in `BepInEx\config\com.habeas81.seapower.aswautohunt.cfg` (1.0 = full range; lower packs buoys closer for quiet targets).
-- Points of the full pattern that no aircraft has buoys for yet are shown as yellow markers; sharing the pattern with more aircraft assigns them.
+- Spacing is derived from each buoy type's detection range, read from the game's own sensor data (any nation's buoys, including mod-added ones), so neighbouring detection circles only just overlap. Tune with `BuoyRangeFactor` in `BepInEx\config\com.habeas81.seapower.aswautohunt.cfg` (1.0 = full range; lower packs buoys closer for quiet targets).
+- Points of the full pattern that no aircraft has buoys for yet are shown as yellow markers; sharing the pattern with more aircraft assigns them, and a new flight given the same pattern continues with them. They clear when the aircraft that started the pattern lands or is lost, or with "Clear unassigned ASW points" in the ASW menu.
+- Grid and corridor along a fleet route are laid from the fleet outward, so the water the ships reach first is covered first.
+- Patterns use listen-only buoys first; buoys that can ping are kept for contact fixes.
 - Buoys already in the water, or already queued by another aircraft, are detected and not duplicated.
 - Drop order is optimised (nearest-neighbour plus 2-opt) so the aircraft does not fly over a later drop point on its way to an earlier one.
 - Mixed buoy loads are handled: the pattern is laid out for the shortest-range buoy, and points that longer-range buoys already cover are thinned out.
@@ -33,10 +35,11 @@ Need more aircraft on the job? Tick "Share with..." and the mod puts them in one
 - Add or remove an aircraft mid-pattern (or cancel ASW on one) and the layout is recomputed for the others. Buoys already placed are kept and skipped.
 
 **Contact response**
-- Any submarine contact on your plot, hostile or unknown, is worked once its 95% uncertainty ellipse fits what a hunter's fix sensor can cover: a tight 3-buoy DICASS cluster, or a helicopter's dipping sonar.
+- Any underwater contact on your plot that is not classified friendly is worked once its 95% uncertainty ellipse fits what a hunter's fix sensor can cover: a tight 3-buoy cluster of pinging buoys (DICASS, RGB-3, ...), or a helicopter's dipping sonar. It works only from what the plot shows, so an unidentified contact may turn out to be a whale; it is only attacked once classified hostile.
 - The hunter that can arrive soonest takes it; contacts are worked in order of threat (line-of-sight distance to your nearest ship, land checked).
-- Weapons status decides the response: **Free** fixes and attacks a hostile contact once the fix is good (a hostile already well fixed is attacked directly), **Tight** fixes only, **Hold** does nothing. "Enable / Disable ASW Prosecute" in the ASW menu switches between Free and Tight, and also makes an aircraft without a pattern respond to contacts.
-- Hunters are aircraft given a pattern by the mod or opted in with the toggle. "Cancel ASW pattern" releases the aircraft completely.
+- **Auto Fix** and **Auto Prosecute** checkboxes in the ASW menu choose whether an aircraft fixes contacts and whether it attacks a hostile one once the fix is good (a hostile already well fixed is attacked directly). The **All aircraft** submenu sets the default for new flights and switches every aircraft that still has the old setting; it is saved in the config file (`[Contact response]`).
+- Weapons status still applies: an attack needs Auto Prosecute and weapons **Free**; **Hold** does nothing.
+- Hunters are aircraft given a pattern by the mod, or opted in by ticking or unticking one of their checkboxes. "Cancel ASW pattern" releases the aircraft completely.
 - The aircraft then resumes its interrupted pattern.
 
 **Convenience**

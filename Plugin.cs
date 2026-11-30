@@ -18,7 +18,7 @@ namespace ASWAutoHunt
     {
         public const string PLUGIN_GUID = "com.habeas81.seapower.aswautohunt";
         public const string PLUGIN_NAME = "ASW Auto Hunt";
-        public const string PLUGIN_VERSION = "0.1.3";
+        public const string PLUGIN_VERSION = "0.1.4";
 
         // Logger so our patches can print to the BepInEx console/log
         internal static BepInEx.Logging.ManualLogSource Log;
@@ -72,8 +72,9 @@ namespace ASWAutoHunt
             Perf.Init(harmony, ReadPerfConfig());
         }
 
-        // Settings in BepInEx\config\<plugin guid>.cfg: [Patterns] BuoyRangeFactor, and the opt-in profiler switch
-        // [Logging] PerfMonitor (default false), which is returned.
+        // Settings in BepInEx\config\<plugin guid>.cfg: [Patterns] BuoyRangeFactor, [Contact response] AutoFix /
+        // AutoProsecute (bound by AswSettings), and the opt-in profiler switch [Logging] PerfMonitor (default false),
+        // which is returned.
         private static bool ReadPerfConfig()
         {
             try
@@ -85,6 +86,7 @@ namespace ASWAutoHunt
                     "Lower (e.g. 0.6) packs buoys closer, for quiet targets. Range 0.3 to 1.5.").Value;
                 PatternPlanner.EffectiveRangeFactor = Math.Max(0.3f, Math.Min(1.5f, factor));
                 ModLog.Info($"Buoy range factor: {PatternPlanner.EffectiveRangeFactor:0.00}");
+                AswSettings.Bind(cfg);
                 return cfg.Bind("Logging", "PerfMonitor", false,
                     "Time every patch method and log a PERF summary every 30 s (frame times, GC, slowest patches). Small overhead; use to find lag.").Value;
             }

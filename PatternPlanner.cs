@@ -29,7 +29,7 @@ namespace ASWAutoHunt
         public const float BarrierSpacingFactor = 1.8f;   // spacing along a barrier line, in effective radii
         public const float MinSpacingNm = 2.5f;
         public const float MaxSpacingNm = 12f;
-        public const float DefaultNominalKm = 10f;        // used for buoys not in the table below
+        public const float DefaultNominalKm = 10f;        // used when a buoy's range cannot be read from the game data
 
         public const float GridRouteHalfWidthNm = 12f;    // swath half-width for "grid along route"
         public const float GridLeadNm = 5f;               // start the swath this far ahead of the fleet so buoys are down before it arrives
@@ -48,16 +48,84 @@ namespace ASWAutoHunt
         private const double EarthRadiusMeters = 6378000.0;
         private const double MetersPerNauticalMile = 1852.0;
 
-        // Nominal passive/active range of the common buoys (km, from sensors.ini).
+        // A buoy type's passive and active sonar range in km (0 = it cannot do that).
+        private struct BuoySonar
+        {
+            public float PassiveKm;
+            public float ActiveKm;
+        }
+
+        private static readonly Dictionary<string, BuoySonar> BuoySonarCache = new Dictionary<string, BuoySonar>(StringComparer.OrdinalIgnoreCase);
+
+        // Nominal detection range of a buoy type in km, from the game's own data, so any buoy (Soviet, other nations,
+        // mod-added) is spaced by its real range: the passive range if it listens, else its active range. Input: the ammo
+        // file name. Returns DefaultNominalKm if the game data cannot be read.
         public static float NominalKm(string ammoFile)
         {
-            string n = (ammoFile ?? "").ToLowerInvariant();
-            if (n.Contains("ssq-77")) return 20f;
-            if (n.Contains("ssq-62")) return 8f;
-            if (n.Contains("ssq-53")) return 10f;
-            if (n.Contains("ssq-47")) return 4f;
-            if (n.Contains("ssq-41")) return 4f;
-            return DefaultNominalKm;
+            BuoySonar s = SonarOf(ammoFile);
+            return s.PassiveKm > 0f ? s.PassiveKm : s.ActiveKm > 0f ? s.ActiveKm : DefaultNominalKm;
+        }
+
+        // True when the buoy type can listen passively (pattern buoys). Unknown types count as passive, like before.
+        public static bool CanListen(string ammoFile)
+        {
+            BuoySonar s = SonarOf(ammoFile);
+            return s.PassiveKm > 0f || s.ActiveKm <= 0f;
+        }
+
+        // True when the buoy type can ping (DICASS-style buoys used for contact fixes).
+        public static bool CanPing(string ammoFile) => SonarOf(ammoFile).ActiveKm > 0f;
+
+        // Effective active radius in nm for a fix cluster (falls back to the nominal range for a buoy that cannot ping).
+        public static float ActiveRadiusNm(string ammoFile)
+        {
+            float km = SonarOf(ammoFile).ActiveKm;
+            return (km > 0f ? km : NominalKm(ammoFile)) / 1.852f * EffectiveRangeFactor;
+        }
+
+        // Read once per ammo file and cached.
+        private static BuoySonar SonarOf(string ammoFile)
+        {
+            string key = ammoFile ?? "";
+            if (BuoySonarCache.TryGetValue(key, out BuoySonar s)) return s;
+            s = ReadBuoySonar(key);
+            BuoySonarCache[key] = s;
+            return s;
+        }
+
+        // The ammo's sonar list (ammo .ini [OnBoardSystems] Sonar=) looked up in sensors.ini, as the game does when the buoy
+        // is dropped. With several sonars, the longest range of each kind counts. All zero if the data cannot be read.
+        private static BuoySonar ReadBuoySonar(string ammoFile)
+        {
+            BuoySonar s = new BuoySonar();
+            try
+            {
+                string sonars = AmmunitionParameters.GetShared(ammoFile)?._sonarList;
+                if (!string.IsNullOrEmpty(sonars))
+                {
+                    foreach (string name in sonars.Split(','))
+                    {
+                        SonarParameters sp = new SonarParameters(name.Trim());
+                        s.PassiveKm = Math.Max(s.PassiveKm, sp._passiveRangeInKm);
+                        s.ActiveKm = Math.Max(s.ActiveKm, sp._activeRangeInKm);
+                    }
+                }
+
+                if (s.PassiveKm > 0f || s.ActiveKm > 0f)
+                {
+                    ModLog.Info($"Buoy range: {ammoFile} passive={s.PassiveKm:0.#} km active={s.ActiveKm:0.#} km (sonar {sonars})");
+                }
+                else
+                {
+                    ModLog.Info($"Buoy range: {ammoFile} has no sonar range in the game data; using {DefaultNominalKm:0} km");
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLog.Error($"Buoy range lookup failed for {ammoFile}; using {DefaultNominalKm:0} km", ex);
+            }
+
+            return s;
         }
 
         public static float EffectiveRadiusNm(string ammoFile) => NominalKm(ammoFile) / 1.852f * EffectiveRangeFactor;
@@ -461,7 +529,9 @@ namespace ASWAutoHunt
 
         // Splits a pattern between carriers using each one's own position, speed and buoy count, aiming for the earliest
         // finish. Limited to the buoys each carries, so an aircraft that runs out hands the remainder to the others.
-        public static List<List<PlannedBuoy>> Split(List<PlannedBuoy> pattern, List<Carrier> carriers)
+        // keepOrder: each aircraft flies its points in the pattern's own order (route patterns, built from the fleet
+        // outward) instead of the shortest path from where it is.
+        public static List<List<PlannedBuoy>> Split(List<PlannedBuoy> pattern, List<Carrier> carriers, bool keepOrder = false)
         {
             int n = pattern.Count, m = carriers.Count;
             List<List<PlannedBuoy>> shares = new List<List<PlannedBuoy>>();
@@ -498,6 +568,21 @@ namespace ASWAutoHunt
             // to remove crossing legs (open path, fixed start). Returns the order and its length in nm.
             Func<int, int[], (int[] order, double len)> routeFor = (c, pts) =>
             {
+                if (keepOrder)
+                {
+                    int[] fixedOrd = pts.OrderBy(i => i).ToArray();
+                    double fixedLen = 0;
+                    double fx = cxs[c], fy = cys[c];
+                    foreach (int p in fixedOrd)
+                    {
+                        fixedLen += Math.Sqrt((px[p] - fx) * (px[p] - fx) + (py[p] - fy) * (py[p] - fy));
+                        fx = px[p];
+                        fy = py[p];
+                    }
+
+                    return (fixedOrd, fixedLen);
+                }
+
                 int k = pts.Length;
                 int[] ord = new int[k];
                 bool[] used = new bool[k];
@@ -725,12 +810,19 @@ namespace ASWAutoHunt
 
         // Efficiency pass: when a leg A->B flies over a buoy point that is planned later, drop that buoy on the way
         // instead of crossing it now and returning for it. Points are inserted in order along the leg.
-        public static void PullOnPath(List<PlannedBuoy> pattern, GeoPosition from)
+        // pullOnApproach false leaves the transit leg (from -> first point) alone, so the first drop stays first.
+        public static void PullOnPath(List<PlannedBuoy> pattern, GeoPosition from, bool pullOnApproach = true)
         {
             if (pattern.Count < 3) return;
             GeoPosition prev = from;
             for (int i = 0; i < pattern.Count - 1; i++)
             {
+                if (i == 0 && !pullOnApproach)
+                {
+                    prev = pattern[0].Pos;
+                    continue;
+                }
+
                 ToNm(prev, from, out double ax, out double ay);
                 ToNm(pattern[i].Pos, from, out double bx, out double by);
                 double dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;

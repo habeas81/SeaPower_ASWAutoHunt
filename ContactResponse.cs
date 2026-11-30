@@ -20,6 +20,8 @@ namespace ASWAutoHunt
     //   FREE   fix, and attack a hostile contact once the fix is good
     //   TIGHT  fix and report only; never attack (a pending automatic attack is cancelled)
     //   HOLD   no automatic response; a running hunt is stopped and the interrupted pattern resumed
+    // On top of that, the aircraft's Auto Fix / Auto Prosecute switches (AswSettings) turn fixing and attacking off.
+    // Contacts count as subs from what the plot shows: submarines and not-yet-identified biologics look the same.
     public static class ContactResponse
     {
         // ---- Tunables -------------------------------------------------------------------------------------------
@@ -97,6 +99,9 @@ namespace ASWAutoHunt
 
         private static bool WeaponsFree(ObjectBase o) => o._weaponStatus == ObjectBase.WeaponStatus.Free;
 
+        // An automatic attack needs both the aircraft's Auto Prosecute switch and weapons Free.
+        private static bool MayAttack(ObjectBase o) => WeaponsFree(o) && AswSettings.AutoProsecute(o);
+
         private static bool WeaponsHold(ObjectBase o) => o._weaponStatus == ObjectBase.WeaponStatus.Hold;
 
         // Called when the player ends ASW on an aircraft: stop any hunt without resuming and drop its queued DICASS
@@ -142,6 +147,7 @@ namespace ASWAutoHunt
             Monitor(o);
             if (o.IsPlayerObject)
             {
+                AswSettings.Track(o); // a new flight takes the global Auto Fix / Auto Prosecute in force when it appears
                 MapStatus.Refresh(o);
             }
 
@@ -226,6 +232,15 @@ namespace ASWAutoHunt
             return $"{v.CurrentRelationship()}, {(live ? "live" : "not live")}, {pos}";
         }
 
+        // Decides from what the player's plot shows, not from what the contact really is. The map draws submarines and
+        // biologics (whales) with the same underwater symbol, so both count as sub contacts until the contact is identified
+        // (it then has a class name, and the player knows a whale is a whale). Inputs: the contact and its plot entry.
+        private static bool IsPlottedSubContact(ObjectBase c, Vehicle v)
+        {
+            if (c is Submarine) return true;
+            return c is Biologic && !v.Identified.Value;
+        }
+
         private static void MonitorContacts(Taskforce tf)
         {
             Dictionary<ObjectBase, Vehicle> vehicles = tf.PlottingTable?.LocalVehicles;
@@ -236,7 +251,7 @@ namespace ASWAutoHunt
                 {
                     ObjectBase c = kv.Key;
                     Vehicle v = kv.Value;
-                    if (!(c is Submarine) || c.IsDestroyed || v == null)
+                    if (v == null || !IsPlottedSubContact(c, v) || c.IsDestroyed)
                     {
                         continue;
                     }
@@ -301,8 +316,8 @@ namespace ASWAutoHunt
                 else return null;
             }
 
-            if (total == 0) return "no ASW hunters (give an aircraft a pattern, or use Enable/Disable ASW Prosecute)";
-            string unableWhat = fixedNow ? "not weapons free or no torpedo" : "no DICASS or dipping sonar";
+            if (total == 0) return "no ASW hunters (give an aircraft a pattern, or tick Auto Fix / Auto Prosecute in its ASW menu)";
+            string unableWhat = fixedNow ? "auto prosecute off, not weapons free, or no torpedo" : "auto fix off, or no DICASS or dipping sonar";
             string roughWhat = rough > 0 ? $", {rough} waiting for the estimate to tighten (95% ellipse must fit their {bestCover:0.0} nm fix coverage)" : "";
             return $"no hunter available ({total} hunters: {hold} weapons hold, {busy} busy, {range} beyond {MaxClaimNm:0} nm{roughWhat}, {unable} {unableWhat})";
         }
@@ -365,7 +380,12 @@ namespace ASWAutoHunt
 
             if (c.Fixed)
             {
-                return c.Hostile && WeaponsFree(o) && AttackAmmo(o, c.Obj) != null;
+                return c.Hostile && MayAttack(o) && AttackAmmo(o, c.Obj) != null;
+            }
+
+            if (!AswSettings.AutoFix(o))
+            {
+                return false;
             }
 
             float cover = FixCoverageNm(o);
@@ -382,7 +402,7 @@ namespace ASWAutoHunt
             float best = 0f;
             if (DicassCount(o, out string dicass) > 0)
             {
-                best = PatternPlanner.EffectiveRadiusNm(dicass) + 0.5f * FixRadiusNm;
+                best = PatternPlanner.ActiveRadiusNm(dicass) + 0.5f * FixRadiusNm;
             }
 
             float dipKm = DippingSonarRangeKm(o);
@@ -457,7 +477,7 @@ namespace ASWAutoHunt
                 {
                     ObjectBase c = kv.Key;
                     Vehicle v = kv.Value;
-                    if (!(c is Submarine) || c.IsDestroyed || v == null || !v.PositionEstimate.HasValue)
+                    if (v == null || !IsPlottedSubContact(c, v) || c.IsDestroyed || !v.PositionEstimate.HasValue)
                     {
                         continue;
                     }
@@ -538,7 +558,7 @@ namespace ASWAutoHunt
             Claimed[c.Obj] = o;
             if (!c.Fixed)
             {
-                o.ShowOrderFeedback(!c.Hostile ? "ASW Fix (Unknown)" : WeaponsFree(o) ? "ASW Fix" : "ASW Fix, No Prosecute");
+                o.ShowOrderFeedback(!c.Hostile ? "ASW Fix (Unknown)" : MayAttack(o) ? "ASW Fix" : "ASW Fix, No Prosecute");
             }
 
             string threat = c.ThreatNm < double.MaxValue ? $"{c.ThreatNm:0.0}nm" : "none";
@@ -568,6 +588,18 @@ namespace ASWAutoHunt
 
                 o.ShowOrderFeedback("ASW No Fix, No Prosecute");
                 End(o, cancelled ? "weapons hold: attack cancelled" : "weapons hold", resume: true);
+                return;
+            }
+
+            // Auto Fix switched off while a fix was being set up or laid: stop it and go back to the pattern.
+            if (!h.Direct && !AswSettings.AutoFix(o) && (h.Phase == Phase.Suspending || h.Phase == Phase.Dropping))
+            {
+                if (h.Phase == Phase.Dropping && !AswPlanner.CanResume(o))
+                {
+                    o.RemoveWaypoints(); // no pattern to go back to: just drop the queued fix
+                }
+
+                End(o, "auto fix turned off", resume: true);
                 return;
             }
 
@@ -611,7 +643,7 @@ namespace ASWAutoHunt
                     break;
 
                 case Phase.Returning:
-                    if (!WeaponsFree(o) && CancelAttack(o, h))
+                    if (!MayAttack(o) && CancelAttack(o, h))
                     {
                         o.ShowOrderFeedback("ASW Fix, No Prosecute");
                         End(o, "weapons tight: attack cancelled", resume: true);
@@ -692,7 +724,7 @@ namespace ASWAutoHunt
                     return;
                 }
 
-                if (!WeaponsFree(o))
+                if (!MayAttack(o))
                 {
                     o.ShowOrderFeedback("ASW Fix, No Prosecute");
                     End(o, "fixed, weapons tight: holding fire", resume: true);
@@ -809,7 +841,8 @@ namespace ASWAutoHunt
         }
 
         // ---- Helpers --------------------------------------------------------------------------------------------
-        // Active-only (DICASS / SSQ-62) buoys aboard; returns the count and the ammo name.
+        // Buoys aboard that can ping (DICASS / SSQ-62, SSQ-47, RGB-3, ... per the game's sonar data); returns the count of
+        // the most plentiful type and its ammo name.
         private static int DicassCount(ObjectBase o, out string ammoFile)
         {
             ammoFile = null;
@@ -822,7 +855,7 @@ namespace ASWAutoHunt
                 }
 
                 string file = a._ap._ammunitionFileName;
-                if (file.IndexOf("ssq-62", StringComparison.OrdinalIgnoreCase) < 0)
+                if (!PatternPlanner.CanPing(file))
                 {
                     continue;
                 }

@@ -141,19 +141,20 @@ namespace ASWAutoHunt
         {
             ammoFile = null;
             int best = 0;
-            bool bestPassive = false;
+            int bestRank = -1;
             foreach (Ammunition a in o.AmmunitionNameToAmmunitionDictionary.Values.ToList())
             {
                 if (a?._ap == null || a._ap._subType != Ammunition.Type.Sonobuoy) continue;
                 string file = a._ap._ammunitionFileName;
                 int n = o.getAmmunitionAmountByName(file);
                 if (n < 1) continue;
-                bool passive = file.IndexOf("ssq-62", StringComparison.OrdinalIgnoreCase) < 0;
-                if (ammoFile == null || (passive && !bestPassive) || (passive == bestPassive && n > best))
+                // Listen-only buoys first, then ones that can also ping (kept for contact fixes when possible), then ping-only.
+                int rank = PatternPlanner.CanListen(file) ? (PatternPlanner.CanPing(file) ? 1 : 2) : 0;
+                if (rank > bestRank || (rank == bestRank && n > best))
                 {
                     ammoFile = file;
                     best = n;
-                    bestPassive = passive;
+                    bestRank = rank;
                 }
             }
 
@@ -267,13 +268,13 @@ namespace ASWAutoHunt
         }
 
         // Forget finished requests: nobody involved has a plan any more, and no unassigned points are waiting for another
-        // aircraft (those stay until the player cancels the pattern, or the requesting aircraft is lost).
+        // aircraft (those stay until the player cancels or clears them, or the requesting aircraft lands or is lost).
         private static void ReleaseIfIdle()
         {
             foreach (var kv in Requests.ToList())
             {
                 if (kv.Value.Members.Any(m => Plans.ContainsKey(m))) continue;
-                if (kv.Value.Pending.Count > 0 && kv.Key != null && !kv.Key.IsDestroyed) continue;
+                if (kv.Value.Pending.Count > 0 && !IsGone(kv.Key)) continue;
                 ClearPending(kv.Value);
                 Requests.Remove(kv.Key);
                 Partners.Remove(kv.Key);
@@ -310,6 +311,7 @@ namespace ASWAutoHunt
                 }
 
                 string ammo = ammos[0];
+                int carried = budget;
                 foreach (ObjectBase g in group) req.Members.Add(g);
                 // Buoys placed by an earlier version of this layout count toward its size; deconfliction then skips them.
                 budget = Math.Min(budget + req.Dropped, MaxBuoysPerPattern * group.Count);
@@ -362,12 +364,21 @@ namespace ASWAutoHunt
                 }
 
                 // Orient from the group's centroid so the slowest aircraft (given the first points) start near the near end.
-                PatternPlanner.OrientFor(pattern, centroid);
+                // Route patterns are not flipped: they are built from the fleet outward, and the water the fleet reaches
+                // first must be covered first, even if the aircraft starts nearer the far end.
+                bool fleetOrder = kind == PatternKind.GridRoute || kind == PatternKind.Corridor;
+                if (!fleetOrder) PatternPlanner.OrientFor(pattern, centroid);
                 int before = pattern.Count;
                 List<CoverageSource> existing = CoverageSources(src, group, out int nWater, out int nQueued);
                 existing.AddRange(req.Placed);
                 pattern = Deconflict(pattern, existing, ammo);
                 int skipped = before - pattern.Count;
+                int continued = TopUpFromDesign(pattern, design, existing, ammo, carried);
+                if (continued > 0)
+                {
+                    ModLog.Event($"ASW pattern: {continued} buoys continue the uncovered part of the full pattern");
+                }
+
                 if (pattern.Count == 0)
                 {
                     UpdatePending(req, design, existing, ammo, null, ammos);
@@ -394,7 +405,7 @@ namespace ASWAutoHunt
                         carriers.Add(new PatternPlanner.Carrier { Pos = group[i]._geoPosition, SpeedKts = CruiseKnots(group[i]), Buoys = PickAmmo(group[i], out _) });
                     }
 
-                    shares = PatternPlanner.Split(pattern, carriers);
+                    shares = PatternPlanner.Split(pattern, carriers, fleetOrder);
                     int thinned = ThinForRange(shares, ammos);
                     if (thinned > 0)
                     {
@@ -421,7 +432,7 @@ namespace ASWAutoHunt
                     string extra = i == 0 && skipped > 0 ? $" ({skipped} skipped, already covered)" : "";
                     if (i == 0 && unassigned > 0) extra += $", {unassigned} unassigned";
                     string who = group.Count > 1 ? $" [share {shares[i].Count}/{pattern.Count}, {group.Count} aircraft]" : "";
-                    Launch(group[i], ammos[i], shares[i]);
+                    Launch(group[i], ammos[i], shares[i], fleetOrder);
                     group[i].ShowOrderFeedback($"ASW pattern: {desc}, {shares[i].Count} buoys{extra}{who}, spacing {(barrier ? PatternPlanner.BarrierSpacingNm(ammo) : PatternPlanner.HexSpacingNm(ammo)):0.0} nm");
                 }
             }
@@ -429,6 +440,25 @@ namespace ASWAutoHunt
             {
                 ModLog.Error("Assign", ex);
             }
+        }
+
+        // A pattern sized to the buoys carried always starts at the same end, so a flight sent to continue a pattern that
+        // another flight began would only get points that are already covered. Fills the buoys left over with the next
+        // uncovered points of the full pattern, in its flight order. Inputs: the deconflicted pattern (extended in place),
+        // the full pattern (null when there is none), existing coverage, the layout buoy and the buoys the group carries.
+        // Returns how many points were added.
+        private static int TopUpFromDesign(List<PlannedBuoy> pattern, List<PlannedBuoy> design, List<CoverageSource> existing, string ammo, int carried)
+        {
+            int room = carried - pattern.Count;
+            if (design == null || room <= 0) return 0;
+
+            float r = PatternPlanner.EffectiveRadiusNm(ammo);
+            List<CoverageSource> covered = new List<CoverageSource>(existing);
+            foreach (PlannedBuoy b in pattern) covered.Add(new CoverageSource(b.Pos, r));
+            List<PlannedBuoy> extra = Deconflict(design, covered, ammo);
+            int n = Math.Min(room, extra.Count);
+            pattern.AddRange(extra.GetRange(0, n));
+            return n;
         }
 
         // Marks the points of the full pattern that are neither assigned to an aircraft in the group nor already covered by
@@ -458,9 +488,11 @@ namespace ASWAutoHunt
         }
 
         // Queues one aircraft's share, draws its markers and logs the planned order with leg lengths.
-        private static void Launch(ObjectBase acft, string ammo, List<PlannedBuoy> pts)
+        // fleetOrder: the share is in fleet-outward order, so points under the transit to the first drop are not pulled
+        // forward (that would lay the far end first again).
+        private static void Launch(ObjectBase acft, string ammo, List<PlannedBuoy> pts, bool fleetOrder)
         {
-            PatternPlanner.PullOnPath(pts, acft._geoPosition);
+            PatternPlanner.PullOnPath(pts, acft._geoPosition, pullOnApproach: !fleetOrder);
             Plan plan = new Plan { Ammo = ammo, Total = pts.Count, LastPos = acft._geoPosition };
             foreach (PlannedBuoy b in pts)
             {
@@ -769,6 +801,56 @@ namespace ASWAutoHunt
             }
         }
 
+        // True when the aircraft has left for good: lost, or landed (recovered aboard and removed from the map).
+        // A return-to-base order alone does not count; the player may still turn the aircraft around.
+        private static bool IsGone(ObjectBase o) => o == null || o.IsDestroyed || o.IsDespawned || o._recoveredByFlightDeck;
+
+        public const float SweepSec = 2f;
+        private static float _nextSweep;
+
+        // A landed or lost aircraft no longer runs its own Tick, so every aircraft's Tick calls this (throttled to once
+        // per SweepSec overall) to tidy up after it: its unfinished plan and markers, then any pattern whose unassigned
+        // (yellow) points were waiting on it.
+        private static void SweepDeparted()
+        {
+            if (Time.time < _nextSweep) return;
+            _nextSweep = Time.time + SweepSec;
+            try
+            {
+                List<ObjectBase> gone = Plans.Keys.Where(IsGone).ToList();
+                foreach (ObjectBase o in gone)
+                {
+                    ModLog.Event("ASW: an aircraft with a pattern landed or was lost; its unplaced points are released");
+                    Cancel(o, silent: true);
+                }
+
+                if (gone.Count > 0 || Requests.Keys.Any(IsGone)) ReleaseIfIdle();
+            }
+            catch (Exception ex)
+            {
+                ModLog.Error("SweepDeparted", ex);
+            }
+        }
+
+        // True when any pattern still shows unassigned (yellow) points.
+        public static bool HasUnassignedPoints() => Requests.Values.Any(r => r.Pending.Count > 0);
+
+        // Player command: removes every pattern's unassigned (yellow) points. Aircraft still laying buoys carry on, and a
+        // pattern with no aircraft left on it is forgotten. from: the aircraft whose menu was used, for feedback.
+        public static void ClearUnassigned(ObjectBase from)
+        {
+            int n = 0;
+            foreach (Request r in Requests.Values)
+            {
+                n += r.Pending.Count;
+                ClearPending(r);
+            }
+
+            ReleaseIfIdle();
+            from.ShowOrderFeedback(n > 0 ? $"Cleared {n} unassigned ASW points" : "No unassigned ASW points");
+            ModLog.Event($"ASW: player cleared {n} unassigned points");
+        }
+
         // Logs and removes the first n points as dropped (detected within ProgressCheckSec of the release).
         private static void LogDrops(ObjectBase o, Plan plan, int n)
         {
@@ -829,7 +911,9 @@ namespace ASWAutoHunt
         // Called from the per-unit fixed update: remove markers for buoys already dropped, then forget the plan when done.
         public static void Tick(ObjectBase o)
         {
-            if (Plans.Count == 0 || !Plans.TryGetValue(o, out Plan plan) || Time.time < plan.NextCheck) return;
+            if (Plans.Count == 0 && Requests.Count == 0) return;
+            SweepDeparted();
+            if (!Plans.TryGetValue(o, out Plan plan) || Time.time < plan.NextCheck) return;
             plan.NextCheck = Time.time + ProgressCheckSec;
             try
             {
@@ -1067,32 +1151,51 @@ namespace ASWAutoHunt
             return items;
         }
 
-        // Auto-prosecute follows the weapons status (Free attacks, Tight fixes only, Hold does nothing), so this one item
-        // shows "Disable" while weapons are free and "Enable" otherwise, and sets the status the same way the game's own
-        // weapons-status buttons do. The bottom-bar menu is built once per selection, so there it also follows status
-        // changes made elsewhere.
-        private static ContextMenuItem ProsecuteToggle(ObjectBase o, bool followStatus)
+        // One checkbox-style item ("[x] label"). get reads the current value, toggle flips it. A click relabels every item in
+        // the same group (a global change can move this aircraft's own boxes too). The bottom-bar menu is built once per
+        // selection, so there (follow = true) labels also track changes made from other menus.
+        private static ContextMenuItem Checkbox(string label, Func<bool> get, Action toggle, List<Action> group, bool follow)
         {
             ContextMenuItem item = null;
-            string Label() => o._weaponStatus == ObjectBase.WeaponStatus.Free ? "Disable ASW Prosecute" : "Enable ASW Prosecute";
+            string Label() => $"{(get() ? "[x]" : "[ ]")} {label}";
             item = new ContextMenuItem(Label(), null, new DelegateCommand(_ =>
             {
-                bool enable = o._weaponStatus != ObjectBase.WeaponStatus.Free;
-                o.SetWeaponStatus(enable ? ObjectBase.WeaponStatus.Free : ObjectBase.WeaponStatus.Tight, formationCheck: true);
-                o.ShowOrderFeedback(enable ? "ASW Prosecute On" : "ASW Prosecute Off");
-                // Using the toggle opts the aircraft into contact response even without a pattern (Cancel ASW pattern
-                // releases it again).
-                bool added = AswPlanner.Hunters.Add(o);
-                ModLog.Event($"ASW prosecute {(enable ? "enabled" : "disabled")}: {o.getUIDAndName()} weapons={o._weaponStatus}{(added ? " (now an ASW hunter)" : "")}");
-                item.Label = Label();
+                toggle();
+                foreach (Action relabel in group) relabel();
             }));
-
-            if (followStatus)
-            {
-                o.WeaponState?.Subscribe(_ => item.Label = Label());
-            }
-
+            group.Add(() => item.Label = Label());
+            if (follow) AswSettings.Changed += () => item.Label = Label();
             return item;
+        }
+
+        // This aircraft's Auto Fix / Auto Prosecute boxes and the "All aircraft" defaults (see AswSettings). Ticking or
+        // unticking an aircraft's box opts it into contact response even without a pattern (Cancel ASW pattern releases
+        // it again). Auto Prosecute never changes weapons status; the feedback says when the aircraft will not attack.
+        private static List<ContextMenuItem> ResponseItems(ObjectBase o, bool follow)
+        {
+            List<Action> group = new List<Action>();
+            ContextMenuItem fix = Checkbox("Auto Fix", () => AswSettings.AutoFix(o), () =>
+            {
+                bool on = !AswSettings.AutoFix(o);
+                AswSettings.SetFix(o, on);
+                AswPlanner.Hunters.Add(o);
+                o.ShowOrderFeedback(on ? "ASW Auto Fix On" : "ASW Auto Fix Off");
+            }, group, follow);
+            ContextMenuItem prosecute = Checkbox("Auto Prosecute", () => AswSettings.AutoProsecute(o), () =>
+            {
+                bool on = !AswSettings.AutoProsecute(o);
+                AswSettings.SetProsecute(o, on);
+                AswPlanner.Hunters.Add(o);
+                o.ShowOrderFeedback(!on ? "ASW Auto Prosecute Off"
+                    : o._weaponStatus == ObjectBase.WeaponStatus.Free ? "ASW Auto Prosecute On"
+                    : "ASW Auto Prosecute On (attacks only when weapons Free)");
+            }, group, follow);
+            TrulyObservableCollection<ContextMenuItem> all = new TrulyObservableCollection<ContextMenuItem>
+            {
+                Checkbox("Auto Fix", () => AswSettings.GlobalFix, () => AswSettings.SetGlobalFix(!AswSettings.GlobalFix), group, follow),
+                Checkbox("Auto Prosecute", () => AswSettings.GlobalProsecute, () => AswSettings.SetGlobalProsecute(!AswSettings.GlobalProsecute), group, follow)
+            };
+            return new List<ContextMenuItem> { fix, prosecute, new ContextMenuItem("All aircraft", all) };
         }
 
         // Shared by the context menu and the bottom bar. Partner entries relabel themselves so a static bar menu stays current.
@@ -1134,7 +1237,13 @@ namespace ASWAutoHunt
                 sub.Add(new ContextMenuItem("Share with...", partners));
             }
 
-            sub.Add(ProsecuteToggle(o, alwaysResume));
+            foreach (ContextMenuItem item in ResponseItems(o, alwaysResume)) sub.Add(item);
+            // The bottom-bar menu is built once, so like Resume it always lists the item.
+            if (alwaysResume || AswPlanner.HasUnassignedPoints())
+            {
+                sub.Add(new ContextMenuItem("Clear unassigned ASW points", null, new DelegateCommand(_ => AswPlanner.ClearUnassigned(o))));
+            }
+
             sub.Add(new ContextMenuItem("Cancel ASW pattern", null, new DelegateCommand(_ => AswPlanner.Cancel(o))));
             return sub;
         }
@@ -1179,12 +1288,27 @@ namespace ASWAutoHunt
                     Items = AswMenuPatch.BuildMenu(objectBase, true)
                 };
                 entry.AmmoAmount = count;
+                SetTooltip(entry, "ASW Pattern", "Sonobuoy pattern (click: repeat last pattern)");
                 __instance.WeaponEntries.Add(entry);
             }
             catch (Exception ex)
             {
                 ModLog.Error("AswBottomBarPatch", ex);
             }
+        }
+
+        // The bottom-bar tooltip shows the entry's Name / Nickname / Type, which only the weapon constructors fill (they
+        // are get-only); a Generic entry leaves them null and the game shows "MISSING TEXT". Set the backing fields.
+        private static readonly System.Reflection.FieldInfo NameField = AccessTools.Field(typeof(WeaponEntry), "<Name>k__BackingField");
+        private static readonly System.Reflection.FieldInfo NicknameField = AccessTools.Field(typeof(WeaponEntry), "<Nickname>k__BackingField");
+        private static readonly System.Reflection.FieldInfo TypeField = AccessTools.Field(typeof(WeaponEntry), "<Type>k__BackingField");
+
+        private static void SetTooltip(WeaponEntry entry, string name, string type)
+        {
+            NameField?.SetValue(entry, name);
+            NicknameField?.SetValue(entry, string.Empty);
+            TypeField?.SetValue(entry, type);
+            entry.Mode.Value = string.Empty;
         }
     }
 
