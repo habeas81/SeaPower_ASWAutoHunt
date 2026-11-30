@@ -1,6 +1,6 @@
 [h1]ASW Find, Fix and Prosecute (v0.1.4 Beta)[/h1]
 
-Pick a pattern, click the map, and your aircraft and helicopters lay out and drop a full sonobuoy field for you, efficiently and without gaps. Share the job with other aircraft and the mod splits the buoys between them. When a buoy detects a submarine, your aircraft fix it with DICASS or a dipping sonar and, on Weapons Free, prosecute it.
+Pick a pattern, click the map, and your aircraft and helicopters lay out and drop a full sonobuoy field for you, efficiently and without gaps. Share the job with other aircraft and the mod splits the buoys between them. When a buoy detects a submarine, your aircraft fix it with pinging buoys or a dipping sonar and, with Auto Prosecute on and weapons Free, prosecute it.
 
 The mod works out buoy positions from the detection range of the buoys aboard and orders the drops so the aircraft flies an efficient track. It queues them using the game's own sonobuoy drop order.
 
@@ -11,41 +11,13 @@ The mod works out buoy positions from the detection range of the buoys aboard an
 [*]Enable Anchor Chain and this mod in the Mods menu, then restart the game.
 [/olist]
 
-[h2]Patch notes[/h2]
-[b]v0.1.4 Beta[/b]
-[list]
-[*][b]Fixed:[/b] Grid and Corridor along fleet route are now laid from the fleet outward, so the water your ships reach first is covered first, even if the aircraft starts near the far end.
-[*][b]Fixed:[/b] a new flight sent to continue a pattern now picks up its uncovered points, instead of reporting that the area is already covered.
-[*][b]Fixed:[/b] yellow unassigned points no longer get stuck. They clear when the aircraft that started the pattern lands or is lost, and the new "Clear unassigned ASW points" menu item removes them at any time. Drop markers of an aircraft that lands are removed too.
-[*][b]Fixed:[/b] contact response now works only from what your plot shows. Unidentified underwater contacts (which may be whales) are investigated, and a contact is only attacked once it is classified hostile.
-[*][b]New:[/b] Auto Fix and Auto Prosecute checkboxes in the ASW menu, for each aircraft and for All aircraft. They replace "Enable / Disable ASW Prosecute". The All aircraft setting is the default for new flights, switches every aircraft that still has the old setting, and is saved between games. Auto Prosecute still needs weapons Free, and weapons Hold still stops all automatic response.
-[*][b]Changed:[/b] buoy ranges are read from the game's data, so Soviet, other nations' and mod-added buoys are spaced by their real range. RGB-1 was spaced as if it reached 10 km; it now uses its real 4 km.
-[*][b]Changed:[/b] buoys that can ping (SSQ-62, SSQ-47, RGB-3, ...) are recognised from the game's data and used to fix contacts. Patterns use listen-only buoys first, keeping the pinging buoys for fixes.
-[*][b]Fixed:[/b] the ASW bottom-bar button tooltip no longer shows "MISSING TEXT".
-[/list]
-[b]v0.1.3 Beta[/b]
-[list]
-[*][b]New:[/b] weapons status controls contact response. Weapons Free: fix and attack hostile subs. Weapons Tight: fix only. Weapons Hold: no response. "Enable / Disable ASW Prosecute" in the ASW menu switches it, and also lets an aircraft without a pattern respond to contacts.
-[*][b]New:[/b] helicopters with a dipping sonar fix contacts by dipping (no DICASS needed).
-[*][b]New:[/b] the quickest aircraft to arrive takes each contact, and contacts are worked in order of threat to your ships (line of sight, land checked). Already well-fixed hostile subs are attacked directly.
-[*][b]New:[/b] an aircraft is sent once the contact's uncertainty ellipse fits what its DICASS or dipping sonar can cover, and passive buoy solutions are now acted on.
-[*][b]New:[/b] map labels show each ASW aircraft's status (Searching, Fixing, Dipping, Prosecuting, Ready, Hold).
-[*][b]New:[/b] points of a pattern your aircraft have no buoys for show as yellow markers. Share the pattern with more aircraft to assign them.
-[*][b]Changed:[/b] buoy spacing uses each buoy's full detection range, so circles only just overlap (BuoyRangeFactor in the config file to tune). SSQ-41 and SSQ-47 now use their real 4 km range.
-[*][b]Changed:[/b] a corridor is twice as long as it is wide. Ring with infill now fills the interior, and lays the nearest arc first when buoys run short. Small and narrow patterns fly their borders instead of zig-zagging.
-[*][b]Fixed:[/b] "Cancel ASW pattern" now fully releases the aircraft (helicopters could ignore return-to-base or other orders afterwards).
-[*][b]Fixed:[/b] an aircraft leaving a shared pattern now re-plans the others; sharing no longer drops a second buoy on a point just dropped.
-[*][b]Fixed:[/b] an interrupted pattern no longer loses undropped buoys when it resumes.
-[*][b]Log:[/b] detections, classification changes, why no aircraft responds, assignments and every ASW weapon release.
-[/list]
-Older versions: see the Change Notes tab.
-
 [h2]Features[/h2]
 [b]Patterns[/b]
 [list]
 [*]Grid at datum. The circle you drag sets its size, and a second click rotates it.
 [*]Grid along a fleet route, with a choice of width.
 [*]Corridor along a fleet route, 20-100 nm wide and twice as long, perimeter first.
+[*]Route patterns are laid from the fleet outward, so the water your ships reach first is covered first.
 [*]Ring with infill.
 [*]Straight line.
 [/list]
@@ -55,8 +27,8 @@ Older versions: see the Change Notes tab.
 [*]It skips buoys already in the water or already queued.
 [*]Buoys over land are removed.
 [*]Drop order is optimised so the aircraft does not fly over a later drop point on the way to an earlier one.
-[*]Mixed buoy loads are handled.
-[*]Points no aircraft has buoys for yet are shown as yellow markers.
+[*]Mixed buoy loads are handled. Listen-only buoys are used first; buoys that can ping are kept for fixes.
+[*]Points no aircraft has buoys for yet are shown as yellow markers. A new flight sent to the pattern picks them up; they clear when the aircraft that started it lands or is lost.
 [/list]
 [b]Coordination[/b]
 [list]

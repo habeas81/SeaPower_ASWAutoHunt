@@ -18,7 +18,7 @@ Release-prep rules live in @AGENTS.md.
 
 ## Versioning
 
-Version string lives in two code places that must match: `Plugin.PLUGIN_VERSION` in [Plugin.cs](Plugin.cs) and `<Version>` in the `.csproj`. Patch notes are mirrored in [README.md](README.md), [scripts/workshop_description.txt](scripts/workshop_description.txt) and [scripts/changenote.txt](scripts/changenote.txt). [workshop/_info.ini](workshop/_info.ini) holds the in-game mod name/description and supported game version.
+Version string lives in two code places that must match: `Plugin.PLUGIN_VERSION` in [Plugin.cs](Plugin.cs) and `<Version>` in the `.csproj`. Patch notes go only in [scripts/changenote.txt](scripts/changenote.txt); [scripts/workshop_description.txt](scripts/workshop_description.txt) and [README.md](README.md) describe current features and are updated when features change (see AGENTS.md). [workshop/_info.ini](workshop/_info.ini) holds the in-game mod name/description and supported game version.
 
 ## Architecture
 
