@@ -38,26 +38,7 @@ The mod works out buoy positions from the detection range of the buoys aboard an
 [*][b]Fixed:[/b] an interrupted pattern no longer loses undropped buoys when it resumes.
 [*][b]Log:[/b] detections, classification changes, why no aircraft responds, assignments and every ASW weapon release.
 [/list]
-[b]v0.1.2 Beta[/b]
-[list]
-[*][b]Fixed:[/b] updated for Sea Power 0.9.0. Assigning a pattern no longer fails with "Method not found: SetAttackAtWaypointTask".
-[*][b]Fixed:[/b] pattern geometry matches the new 3D globe map in the main game, including at high latitude and across the date line.
-[*][b]Docs:[/b] requires Sea Power 0.9.0+ and Anchor Chain 1.2.0 with its 1.2.0 preloader.
-[/list]
-[b]v0.1.1 Beta[/b]
-[list]
-[*][b]Fixed:[/b] pattern geometry now uses true great-circle distances, so patterns are laid out correctly with the Public Beta's 3D globe map, including at high latitude and across the date line.
-[/list]
-[b]v0.1 Beta - 27 Oct 2026[/b]
-[list]
-[*][b]New: automatic contact response.[/b] When a sonobuoy detects a submarine, the closest idle hunter pauses its pattern, drops a tight 3-buoy DICASS cluster on the contact, and assesses the fix. A good fix on a hostile contact is prosecuted automatically with a torpedo or depth charge. Unknown contacts are fixed and reported only. The aircraft then resumes its pattern.
-[*][b]New:[/b] buoys are never placed over land.
-[*][b]New:[/b] ship-based patterns now start within 5 nm ahead of the ships.
-[*][b]New:[/b] the size of the circle you drag when placing sets the width of placement-based grids.
-[*][b]New:[/b] Grid along fleet route has a width choice of 10, 12, 15 or 20 nm each side. Corridor along fleet route offers 20 to 100 nm. Both are submenus.
-[*][b]New:[/b] "Share with..." is a submenu listing the partner aircraft and their buoy counts.
-[*][b]New:[/b] optional performance monitor. Set PerfMonitor = true in BepInEx\config\com.habeas81.seapower.aswautohunt.cfg to log a PERF summary every 30 s. Off by default.
-[/list]
+Older versions: see the Change Notes tab.
 
 [h2]Features[/h2]
 [b]Patterns[/b]
